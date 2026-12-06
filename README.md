@@ -21,7 +21,7 @@ GLP-AD is a language-free zero-shot visual anomaly detection framework built on 
 ## Results across Backbones
 
 <p align="center">
-  <img src="assets/Results across Backbones.png"
+  <img src="assets/backbone_results.png"
        alt="Comparison of GLP-AD with CLIP, DINOv2, and RADIO backbones"
        width="95%">
 </p>
