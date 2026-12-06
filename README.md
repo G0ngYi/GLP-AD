@@ -6,6 +6,30 @@ Official implementation of the AAAI 2027 paper:
 
 GLP-AD is a language-free zero-shot visual anomaly detection framework built on frozen Vision Transformers. 
 
+## Overview
+
+<p align="center">
+  <img src="assets/framework.png"
+       alt="Overview of GLP-AD: frozen visual encoder, Glocal Refiner, and Global Voter"
+       width="95%">
+</p>
+
+<p align="center">
+  <em>Overview of GLP-AD.</em>
+</p>
+
+## Results across Backbones
+
+<p align="center">
+  <img src="assets/Results across Backbones.png"
+       alt="Comparison of GLP-AD with CLIP, DINOv2, and RADIO backbones"
+       width="95%">
+</p>
+
+<p align="center">
+  <em>GLP-AD results with CLIP, DINOv2, and RADIO visual backbones.</em>
+</p>
+
 ## Repository Structure
 
 ```text
