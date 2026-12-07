@@ -6,36 +6,13 @@ Official implementation of the AAAI 2027 paper:
 
 GLP-AD is a language-free zero-shot visual anomaly detection framework built on frozen Vision Transformers. 
 
-## Overview
-
-<p align="center">
-  <img src="assets/framework.png"
-       alt="Overview of GLP-AD: frozen visual encoder, Glocal Refiner, and Global Voter"
-       width="95%">
-</p>
-
-<p align="center">
-  <em>Overview of GLP-AD.</em>
-</p>
-
-## Results across Backbones
-
-<p align="center">
-  <img src="assets/backbone-results.png"
-       alt="Comparison of GLP-AD with CLIP, DINOv2, and RADIO backbones"
-       width="95%">
-</p>
-
-<p align="center">
-  <em>GLP-AD results with CLIP, DINOv2, and RADIO visual backbones.</em>
-</p>
-
 ## Repository Structure
 
 ```text
 .
 ├── scripts/                    # CLIP benchmark scripts
 ├── dinov2_adapter/             # DINOv2 backbone and benchmark scripts
+├── radio_adapter/              # RADIO backbone and benchmark scripts
 ├── GLPAD_lib/                  # CLIP backbone implementation
 ├── utils/                      # Model, loss, and evaluation utilities
 ├── generate_dataset_json/      # Dataset preparation scripts
@@ -84,6 +61,15 @@ python dinov2_adapter/scripts/train_visa_eval_benchmarks.py
 python dinov2_adapter/scripts/train_visa_voter_benchmarks.py
 ```
 
+RADIO:
+
+```bash
+python radio_adapter/scripts/train_mvtec_eval_benchmarks.py
+python radio_adapter/scripts/train_mvtec_voter_benchmarks.py
+python radio_adapter/scripts/train_visa_eval_benchmarks.py
+python radio_adapter/scripts/train_visa_voter_benchmarks.py
+```
+
 ## Datasets
 
 The benchmark scripts expect datasets under the following directories:
@@ -117,7 +103,12 @@ weights/
 │   ├── mvtec_stage2.pth
 │   ├── visa_stage1.pth
 │   └── visa_stage2.pth
-└── dinov2/
+├── dinov2/
+│   ├── mvtec_stage1.pth
+│   ├── mvtec_stage2.pth
+│   ├── visa_stage1.pth
+│   └── visa_stage2.pth
+└── radio/
     ├── mvtec_stage1.pth
     ├── mvtec_stage2.pth
     ├── visa_stage1.pth
@@ -126,7 +117,8 @@ weights/
 
 See [weights/README.md](weights/README.md) for checkpoint details.
 
-The CLIP and DINOv2 backbone weights are not included in this repository and must be downloaded separately.
+The CLIP, DINOv2, and RADIO backbone weights are not included in this repository
+and must be downloaded separately.
 
 
 ## Citation
@@ -142,4 +134,5 @@ The CLIP and DINOv2 backbone weights are not included in this repository and mus
 
 ## Acknowledgements
 
-This project builds upon VisualAD, CLIP, and DINOv2. We thank the authors of these open-source projects.
+This project builds upon VisualAD, CLIP, DINOv2, and RADIO. We thank the authors
+of these open-source projects.
