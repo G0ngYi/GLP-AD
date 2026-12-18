@@ -84,14 +84,16 @@ def test(args):
         use_learnable_layer_fusion=args.use_learnable_layer_fusion,
         use_update=args.use_update,
     )
-    glocal_refiner.load_state_dict(checkpoint["glocal_refiner"], strict=False)
+    # the module is built from the checkpoint's own config, so all keys must match:
+    # a silent partial load (strict=False) would evaluate a half-initialised model
+    glocal_refiner.load_state_dict(checkpoint["glocal_refiner"], strict=True)
     glocal_refiner.eval()
 
     # ---- Global Voter ---------------------------------------------------------
     global_voter = None
     if need_voter:
         global_voter = setup_global_voter(args, device, input_dim=model.visual.embed_dim)
-        global_voter.load_state_dict(voter_state, strict=False)
+        global_voter.load_state_dict(voter_state, strict=True)
         global_voter.eval()
         logger.info("Global Voter loaded from checkpoint")
 
@@ -159,16 +161,21 @@ def test(args):
                 voter_prob = global_voter.anomaly_probability(voter_fused_score)  # [B]
                 voter_scores[cls_name].append(float(voter_prob.item()))
 
-            all_original_images.append(image.detach().cpu())
             all_anomaly_maps.append(final_anomaly_map)
-            all_gt_masks.append(gt_mask)
             all_cls_names.append(cls_name)
             all_anomaly_labels.append(items['anomaly'].item())
-            all_img_paths.append(items['img_path'][0])
+            if args.enable_analysis:
+                # decoded images / masks / paths are only needed by the per-sample
+                # visualisations; keeping them for a whole dataset costs several GB
+                # (3x518x518 floats per image) and is pure waste otherwise
+                all_original_images.append(image.detach().cpu())
+                all_gt_masks.append(gt_mask)
+                all_img_paths.append(items['img_path'][0])
 
     # ---- compute Glocal Refiner sample scores & merge into results -------------------
     fused_scores, normalized_anomaly_maps = get_classification_from_segmentation(
-        all_anomaly_maps, all_cls_names, results
+        all_anomaly_maps, all_cls_names, results,
+        return_normalized_maps=args.enable_analysis,
     )
 
     # ---- compute mix scores (if voter present) -------------------------

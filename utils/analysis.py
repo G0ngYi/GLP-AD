@@ -9,7 +9,8 @@ from .scoring import reduce_anomaly_map, DEFAULT_TOPK_RATIO
 
 
 def get_classification_from_segmentation(all_anomaly_maps, all_cls_names, results=None,
-                                        normalized_cls_scores=None, weight=0.0):
+                                        normalized_cls_scores=None, weight=0.0,
+                                        return_normalized_maps=True):
     """
     Complete process to get classification results from segmentation results
     Args:
@@ -18,18 +19,23 @@ def get_classification_from_segmentation(all_anomaly_maps, all_cls_names, result
         results: Test result dictionary (optional, will update probability values if provided)
         normalized_cls_scores: List of normalized classification scores (optional, for fusion)
         weight: Weight, default 0.0 means using segmentation score only
+        return_normalized_maps: Whether to normalize the anomaly maps (only needed for
+            visualization). Skipping it saves one full copy of all maps in memory.
     Returns:
         tuple: (classification_scores, normalized_anomaly_maps)
             - classification_scores: List of classification scores [float1, float2, ...]
-            - normalized_anomaly_maps: List of normalized anomaly maps (for visualization)
+            - normalized_anomaly_maps: List of normalized anomaly maps (for visualization),
+              or None when ``return_normalized_maps`` is False
     """
     from .normalization import normalize_anomaly_maps_per_image
 
     print(f"\n🔍 Computing classification scores using raw anomaly maps (no normalization)...")
     classification_scores = compute_and_fuse_scores(all_anomaly_maps, normalized_cls_scores, weight)
 
-    print(f"\n📊 Normalizing anomaly maps (for visualization)...")
-    normalized_anomaly_maps = normalize_anomaly_maps_per_image(all_anomaly_maps)
+    normalized_anomaly_maps = None
+    if return_normalized_maps:
+        print(f"\n📊 Normalizing anomaly maps (for visualization)...")
+        normalized_anomaly_maps = normalize_anomaly_maps_per_image(all_anomaly_maps)
 
     if results is not None:
         print(f"\n🔄 Updating classification probabilities for metric calculation...")

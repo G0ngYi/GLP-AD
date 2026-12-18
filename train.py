@@ -87,6 +87,10 @@ def train(args):
             args.seg_loss_schedule = resume_ckpt_data["seg_loss_schedule"]
         if "seg_staged_freeze_epochs" in resume_ckpt_data:
             args.seg_staged_freeze_epochs = resume_ckpt_data["seg_staged_freeze_epochs"]
+        if "image_size" in resume_ckpt_data:
+            # the frozen Glocal Refiner was trained at the checkpoint resolution;
+            # test.py already restores it from the checkpoint, stage-2 should too
+            args.image_size = resume_ckpt_data["image_size"]
         logger.info(f"Loaded Glocal Refiner config from {resume_ckpt}")
 
     # ---- validation (skip Glocal validations when Glocal is frozen) ----------------
@@ -129,7 +133,8 @@ def train(args):
     # ---- Load state dict (from checkpoint) ------------------------------------
     load_glocal_state = resume_ckpt_data
     if load_glocal_state is not None:
-        glocal_refiner.load_state_dict(load_glocal_state["glocal_refiner"], strict=False)
+        # the refiner is built from the checkpoint's own config -> keys must match
+        glocal_refiner.load_state_dict(load_glocal_state["glocal_refiner"], strict=True)
         src = resume_ckpt
         logger.info(f"Loaded Glocal Refiner weights from {src}")
 

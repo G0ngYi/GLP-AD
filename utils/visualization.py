@@ -264,7 +264,11 @@ def generate_class_wise_analysis_charts(class_stats, save_dir):
             labels_plot.append('Anomaly')
         
         if data_to_plot:
-            box_plot = axes[0, 1].boxplot(data_to_plot, tick_labels=labels_plot, patch_artist=True)
+            box_plot = axes[0, 1].boxplot(data_to_plot, patch_artist=True)
+            # matplotlib < 3.9 only accepts ``labels=`` in boxplot(); setting the
+            # tick labels explicitly works across all versions (requirements pins 3.7.1)
+            axes[0, 1].set_xticks(range(1, len(labels_plot) + 1))
+            axes[0, 1].set_xticklabels(labels_plot)
             colors = ['lightblue', 'lightcoral']
             for patch, color in zip(box_plot['boxes'], colors[:len(box_plot['boxes'])]):
                 patch.set_facecolor(color)

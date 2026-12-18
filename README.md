@@ -116,6 +116,16 @@ Dataset paths can be modified in the configuration section of each benchmark scr
 
 Generate the required metadata files with the scripts under `generate_dataset_json/`.
 
+> **Note on the training split.** `dataset.py` defaults to `mode='test'`, and
+> `train.py` does not pass a mode, so the auxiliary dataset (MVTec-AD / VisA) is
+> read from its **test** split — the only split that contains anomalous images
+> together with their ground-truth masks, which the segmentation / classification
+> losses need. The benchmark scripts always evaluate on a *different* dataset than
+> the one used for training (e.g. train on MVTec-AD, evaluate on
+> VisA / BTAD / SDD / DAGM / DTD), so there is no train-test overlap in the
+> reported cross-dataset numbers. Training on `mode='train'` would not work
+> because that split has no masks.
+
 ## Pre-trained Checkpoints
 
 The released GLP-AD checkpoints are stored as follows:
