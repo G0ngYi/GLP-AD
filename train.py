@@ -87,6 +87,10 @@ def train(args):
             args.seg_loss_schedule = resume_ckpt_data["seg_loss_schedule"]
         if "seg_staged_freeze_epochs" in resume_ckpt_data:
             args.seg_staged_freeze_epochs = resume_ckpt_data["seg_staged_freeze_epochs"]
+        if "voter_loss_schedule" in resume_ckpt_data:
+            args.voter_loss_schedule = resume_ckpt_data["voter_loss_schedule"]
+        if "voter_staged_freeze_epochs" in resume_ckpt_data:
+            args.voter_staged_freeze_epochs = resume_ckpt_data["voter_staged_freeze_epochs"]
         logger.info(f"Loaded Glocal Refiner config from {resume_ckpt}")
 
     # ---- validation (skip Glocal validations when Glocal is frozen) ----------------

@@ -63,6 +63,12 @@ def print_training_parameters(args, logger):
                 f"freeze_epochs={getattr(args, 'voter_fusion_freeze_epochs', 0)}, "
                 f"legacy={getattr(args, 'voter_fusion_legacy', False)}"
             )
+        voter_schedule = getattr(args, "voter_loss_schedule", None)
+        if voter_schedule is not None:
+            voter_info += (
+                f" | Voter loss: {voter_schedule}"
+                f" (staged_freeze={getattr(args, 'voter_staged_freeze_epochs', 1)})"
+            )
         logger.info(voter_info)
 
 
@@ -89,12 +95,24 @@ def use_per_layer_seg_loss(epoch, args):
 
 def use_per_layer_voter_loss(epoch, args):
     """Whether Global Voter loss uses per-layer scores at this epoch."""
-    use_fusion = getattr(args, "voter_use_fusion", False)
-    if not use_fusion:
+    schedule = getattr(args, "voter_loss_schedule", None)
+    if schedule is None:
+        use_fusion = getattr(args, "voter_use_fusion", False)
+        if not use_fusion:
+            return False
+        frozen = epoch < getattr(args, "voter_fusion_freeze_epochs", 0)
+        legacy = getattr(args, "voter_fusion_legacy", False)
+        return frozen and legacy
+    if schedule == "per_layer":
+        return True
+    if schedule == "fused":
         return False
-    frozen = epoch < getattr(args, "voter_fusion_freeze_epochs", 0)
-    legacy = getattr(args, "voter_fusion_legacy", False)
-    return frozen and legacy
+    if schedule == "staged":
+        freeze_epochs = getattr(args, "voter_staged_freeze_epochs", 1)
+        return epoch < freeze_epochs
+    raise ValueError(
+        f"voter_loss_schedule must be per_layer, fused, or staged; got {schedule!r}"
+    )
 
 
 def validate_training_setup(args, model, device, logger):
@@ -189,6 +207,12 @@ def validate_voter_lrs(args):
     for lr in lrs:
         if lr <= 0:
             raise ValueError(f"--voter_lrs values must be > 0, got {lr}")
+    if getattr(args, "voter_loss_schedule", None) == "staged":
+        freeze_epochs = getattr(args, "voter_staged_freeze_epochs", 1)
+        if freeze_epochs < 0 or freeze_epochs > epochs:
+            raise ValueError(
+                f"--voter_staged_freeze_epochs must be in [0, {epochs}], got {freeze_epochs}"
+            )
 
 
 def validate_voter_fusion_lrs(args):
@@ -456,6 +480,8 @@ def save_checkpoint(glocal_refiner, args, epoch, checkpoint_path, global_voter=N
         "voter_fusion_freeze_epochs": getattr(args, "voter_fusion_freeze_epochs", 0),
         "voter_fusion_lrs": getattr(args, "voter_fusion_lrs", None),
         "voter_fusion_legacy": getattr(args, "voter_fusion_legacy", False),
+        "voter_loss_schedule": getattr(args, "voter_loss_schedule", None),
+        "voter_staged_freeze_epochs": getattr(args, "voter_staged_freeze_epochs", 1),
     }
     if global_voter is not None:
         checkpoint_data["global_voter"] = global_voter.state_dict()
