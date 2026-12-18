@@ -101,6 +101,13 @@ def train(args):
     if args.backbone.startswith("dinov2"):
         from dinov2_adapter import DINOv2Wrapper
         model = DINOv2Wrapper(model_name_or_path=args.backbone, device=device)
+    elif args.backbone.startswith("radio"):
+        from radio_adapter import RADIOWrapper
+        model = RADIOWrapper(
+            model_name_or_path=args.backbone,
+            device=device,
+            image_size=args.image_size,
+        )
     else:
         try:
             model, _ = GLPAD_lib.load(args.backbone, device=device)
@@ -407,7 +414,8 @@ if __name__ == '__main__':
     parser.add_argument("--save_path", type=str, default='./checkpoints', help='path to save results')
     parser.add_argument("--train_dataset", type=str, default='mvtec', help="train dataset name")
     parser.add_argument("--backbone", type=str, default="ViT-L/14@336px",
-                        help="Backbone: CLIP model name (ViT-L/14@336px, ...) or dinov2_vitl14")
+                        help="Backbone: CLIP model name (ViT-L/14@336px, ...), dinov2_vitl14, "
+                             "or RADIO version (radio_v2.5-l)")
     parser.add_argument("--glocal_layers", type=int, nargs="+", default=[6, 12, 18, 24],
                         help="ViT layer indices (1-24) where Glocal Refiner modules are attached")
     parser.add_argument("--glocal_dims", type=int, nargs="+", default=[1024, 1024, 1024],

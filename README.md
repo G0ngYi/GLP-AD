@@ -144,6 +144,39 @@ See [weights/README.md](weights/README.md) for checkpoint details.
 The CLIP, DINOv2, and RADIO backbone weights are not included in this repository
 and must be downloaded separately.
 
+### Backbone weights (CLIP / DINOv2 / RADIO)
+
+`--backbone` selects the visual encoder: a CLIP name (`ViT-L/14@336px`),
+`dinov2_vitl14`, or a RADIO version (`radio_v2.5-l`).
+
+* **CLIP** — downloaded automatically by `GLPAD_lib.load` into `~/.cache/clip`.
+* **DINOv2** — loaded from the local `torch.hub` cache, prepare it once:
+
+  ```bash
+  git clone https://github.com/facebookresearch/dinov2.git \
+      ~/.cache/torch/hub/facebookresearch_dinov2_main
+  mkdir -p ~/.cache/torch/hub/checkpoints
+  wget -P ~/.cache/torch/hub/checkpoints \
+      https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth
+  ```
+
+* **RADIO** — the code is loaded from the local `torch.hub` cache (the RADIO
+  weights themselves are fetched from `torch.hub` on first use):
+
+  ```bash
+  git clone https://github.com/NVlabs/RADIO.git ~/.cache/torch/hub/NVlabs_RADIO_main
+  ```
+
+  Verify the installation (prints the token layout used by the Glocal Refiner):
+
+  ```bash
+  python radio_adapter/scripts/probe_radio.py
+  ```
+
+RADIO benchmarks run at 768x768. Their pixel metrics are reported at 518x518 via
+`test.py --pixel_eval_size 518` (the anomaly map is resampled bilinearly, the GT
+mask with nearest neighbour; sample-level scores keep using the full-resolution map).
+
 
 ## Citation
 

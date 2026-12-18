@@ -1,5 +1,6 @@
 import GLPAD_lib
 import torch
+import torch.nn.functional as F
 import argparse
 from dataset import Dataset
 from utils.logger import get_logger
@@ -29,6 +30,21 @@ def setup_seed(seed):
 
 def _has_voter_metric(eval_metrics):
     return "voter" in eval_metrics or "mix" in eval_metrics
+
+
+def _resize_for_pixel_metrics(gt_mask, anomaly_map, size):
+    """Resample a (GT mask, anomaly map) pair to ``size`` for pixel-level metrics.
+
+    The anomaly map is resized bilinearly, the binary GT mask with nearest
+    neighbour so that it stays {0, 1}. Both inputs/outputs are ``[1, H, W]``.
+    """
+    mask = F.interpolate(
+        gt_mask.unsqueeze(0).float(), size=(size, size), mode="nearest",
+    ).squeeze(0)
+    amap = F.interpolate(
+        anomaly_map.unsqueeze(0), size=(size, size), mode="bilinear", align_corners=False,
+    ).squeeze(0)
+    return mask, amap
 
 
 def test(args):
@@ -66,6 +82,13 @@ def test(args):
     if args.backbone.startswith("dinov2"):
         from dinov2_adapter import DINOv2Wrapper
         model = DINOv2Wrapper(model_name_or_path=args.backbone, device=device)
+    elif args.backbone.startswith("radio"):
+        from radio_adapter import RADIOWrapper
+        model = RADIOWrapper(
+            model_name_or_path=args.backbone,
+            device=device,
+            image_size=args.image_size,
+        )
     else:
         model, _ = GLPAD_lib.load(args.backbone, device=device)
     model.eval()
@@ -134,7 +157,6 @@ def test(args):
         gt_mask = items['img_mask']
         gt_mask[gt_mask > 0.5], gt_mask[gt_mask <= 0.5] = 1, 0
 
-        results[cls_name]['imgs_masks'].append(gt_mask)
         results[cls_name]['gt_sp'].extend(items['anomaly'].detach().cpu())
 
         with torch.no_grad():
@@ -151,7 +173,18 @@ def test(args):
             filtered_map = gaussian_filter(final_anomaly_map[0].numpy(), sigma=args.sigma)
             final_anomaly_map = torch.from_numpy(filtered_map).unsqueeze(0)
 
-            results[cls_name]['anomaly_maps'].append(final_anomaly_map)
+            # Pixel-level (mask, map) pair.  Optionally resampled to
+            # --pixel_eval_size so that pixel metrics can be reported on a
+            # common resolution across backbones (e.g. RADIO runs at 768 while
+            # the benchmark pixel metrics are reported at 518).  Sample-level
+            # scores are always computed from the full-resolution map below.
+            pixel_gt_mask, pixel_anomaly_map = gt_mask, final_anomaly_map
+            if args.pixel_eval_size and args.pixel_eval_size != args.image_size:
+                pixel_gt_mask, pixel_anomaly_map = _resize_for_pixel_metrics(
+                    gt_mask, final_anomaly_map, args.pixel_eval_size,
+                )
+            results[cls_name]['imgs_masks'].append(pixel_gt_mask)
+            results[cls_name]['anomaly_maps'].append(pixel_anomaly_map)
 
             # Global Voter forward
             if global_voter is not None:
@@ -223,6 +256,12 @@ if __name__ == '__main__':
     parser.add_argument("--test_dataset", type=str, required=True, help="test dataset name")
     parser.add_argument("--checkpoint_path", type=str, required=True, help="path to trained model checkpoint")
     parser.add_argument("--sigma", type=int, default=4, help="gaussian filter sigma")
+    parser.add_argument(
+        "--pixel_eval_size", type=int, default=None,
+        help="Resize anomaly maps / GT masks to this size before pixel-level metrics "
+             "(default: keep the checkpoint image size). Sample-level scores are "
+             "always computed from the full-resolution map.",
+    )
     parser.add_argument("--device", type=str, default="cuda:1", help="device to use")
     parser.add_argument("--enable_analysis", action="store_true", help="enable data analysis and visualization")
     parser.add_argument(
@@ -248,5 +287,7 @@ if __name__ == '__main__':
     for m in args.eval_metrics:
         if m not in valid:
             parser.error(f"argument --eval_metrics: invalid choice: '{m}' (choose from {sorted(valid)})")
+    if args.pixel_eval_size is not None and args.pixel_eval_size <= 0:
+        parser.error(f"argument --pixel_eval_size: must be > 0, got {args.pixel_eval_size}")
     setup_seed(args.seed)
     test(args)
