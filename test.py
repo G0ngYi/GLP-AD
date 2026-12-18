@@ -200,6 +200,7 @@ def test(args):
         eval_metrics=eval_metrics,
         voter_scores=voter_scores,
         mix_scores=mix_scores,
+        pro_legacy=args.pro_legacy,
     )
     if mean_metrics is not None:
         metrics_path = os.path.join(args.save_path, "metrics.json")
@@ -232,6 +233,13 @@ if __name__ == '__main__':
         help="Skip Pixel-AUPRO computation and report 0 (faster evaluation)",
     )
     parser.set_defaults(compute_pixel_pro=True)
+    parser.add_argument(
+        "--pro_legacy", action="store_true",
+        help="Use the legacy approximate Pixel-AUPRO (200 uniform thresholds, FPR "
+             "rescaled to the observed window) instead of the official MVTec-AD "
+             "pAUPRO@0.30 metric. Slower and not comparable to the literature; "
+             "only for reproducing numbers from older versions.",
+    )
     parser.add_argument(
         "--eval_metrics", type=str, nargs="+", default=["pixel", "sample"],
         help="Metric groups to compute: pixel, sample, voter, mix (default: pixel sample)",

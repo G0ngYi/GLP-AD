@@ -1,12 +1,130 @@
-from sklearn.metrics import auc, roc_auc_score, average_precision_score, precision_recall_curve
-from tabulate import tabulate
-import numpy as np
+from bisect import bisect
 from multiprocessing import Pool, cpu_count
+
+import numpy as np
+from scipy.ndimage import label as _connected_components
+from sklearn.metrics import auc, roc_auc_score, average_precision_score, precision_recall_curve
 from skimage import measure
+from tabulate import tabulate
 
 
-def cal_pro_score(masks, amaps, max_step=200, expect_fpr=0.3):
-    """CPU Pixel-AUPRO (cflow-ad style)."""
+# Integration limit of the official Pixel-AUPRO (MVTec-AD / AnomalyDINO use 0.3)
+DEFAULT_PRO_FPR = 0.3
+
+
+def _trapezoid(x, y, x_max=None):
+    """Trapezoidal integration of a discrete curve, optionally cut at ``x_max``.
+
+    If ``x_max`` is not one of the sample points, ``y`` at ``x_max`` is linearly
+    interpolated between its neighbours (same convention as the official
+    MVTec-AD PRO evaluation).
+    """
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    finite = np.isfinite(x) & np.isfinite(y)
+    x, y = x[finite], y[finite]
+    correction = 0.0
+    if x_max is not None:
+        if x_max not in x:
+            ins = bisect(list(x), float(x_max))
+            if 0 < ins < len(x):
+                y_interp = y[ins - 1] + (y[ins] - y[ins - 1]) * (x_max - x[ins - 1]) / (x[ins] - x[ins - 1])
+                correction = 0.5 * (y_interp + y[ins - 1]) * (x_max - x[ins - 1])
+        keep = x <= x_max
+        x, y = x[keep], y[keep]
+    if x.size < 2:
+        return float(correction)
+    return float(np.sum(0.5 * (y[1:] + y[:-1]) * (x[1:] - x[:-1])) + correction)
+
+
+def compute_pro_curve(masks, amaps, connectivity=8):
+    """Exact PRO curve ``(fprs, pros)`` following the official MVTec-AD evaluation.
+
+    Every pixel score is used as a threshold, so the curve does not depend on an
+    arbitrary threshold grid.  The connected components of the GT masks are
+    computed once (8-connectivity, as in the official evaluation and in
+    ``skimage.measure.label``'s default).  Complexity is ``O(P log P)`` in the
+    number of pixels ``P``.
+
+    Parameters
+    ----------
+    masks : array [N, H, W]
+        Binary GT masks (any dtype, 0 = normal).
+    amaps : array [N, H, W]
+        Anomaly maps.
+
+    Returns
+    -------
+    fprs, pros : np.ndarray
+        PRO curve points, starting at (0, 0) and ending at (1, 1).  Empty arrays
+        are returned when the curve is undefined (no anomalous pixel at all, or
+        constant anomaly maps).
+    """
+    masks = np.asarray(masks) > 0
+    amaps = np.asarray(amaps, dtype=np.float32)
+    if masks.size == 0 or not masks.any() or amaps.max() <= amaps.min():
+        return np.empty(0), np.empty(0)
+
+    structure = np.ones((3, 3), dtype=int) if connectivity == 8 else None
+    n_images, height, width = masks.shape
+    fp_change = np.zeros((n_images, height, width), dtype=np.uint32)
+    pro_change = np.zeros((n_images, height, width), dtype=np.float64)
+    num_ok_pixels = 0
+    num_regions = 0
+
+    for i in range(n_images):
+        labeled, num_components = _connected_components(masks[i], structure)
+        num_regions += int(num_components)
+        ok = labeled == 0
+        num_ok_pixels += int(ok.sum())
+        fp_change[i][ok] = 1
+        for k in range(1, num_components + 1):
+            region = labeled == k
+            pro_change[i][region] = 1.0 / region.sum()
+
+    scores = amaps.ravel()
+    order = np.argsort(scores).astype(np.uint32)[::-1]
+    scores_sorted = scores[order]
+    fp_sorted = fp_change.ravel()[order].astype(np.float64)
+    pro_sorted = pro_change.ravel()[order]
+    del fp_change, pro_change, order, scores
+
+    fprs = np.cumsum(fp_sorted) / max(num_ok_pixels, 1)
+    pros = np.cumsum(pro_sorted) / max(num_regions, 1)
+    # merge the points that share the same threshold (keep the last one)
+    keep = np.append(np.diff(scores_sorted) != 0, True)
+    fprs = np.clip(fprs[keep], None, 1.0)
+    pros = np.clip(pros[keep], None, 1.0)
+    fprs = np.concatenate(([0.0], fprs, [1.0]))
+    pros = np.concatenate(([0.0], pros, [1.0]))
+    return fprs, pros
+
+
+def cal_pro_score(masks, amaps, expect_fpr=DEFAULT_PRO_FPR):
+    """Pixel-AUPRO ``pAUPRO@expect_fpr`` with the official MVTec-AD definition.
+
+    ``AUPRO = (1 / expect_fpr) * integral_0^expect_fpr PRO(fpr) dfpr`` where
+    ``PRO(fpr)`` is the mean fraction of pixels of each ground-truth connected
+    component that is covered by the pixels above the threshold.  This is the
+    definition used by the MVTec-AD evaluation code, AnomalyDINO and anomalib,
+    so the numbers are directly comparable to the published zero-shot results.
+    """
+    if not 0.0 < expect_fpr <= 1.0:
+        raise ValueError(f"expect_fpr must be in (0, 1], got {expect_fpr}")
+    fprs, pros = compute_pro_curve(masks, amaps)
+    if fprs.size == 0:
+        return 0.0
+    return _trapezoid(fprs, pros, x_max=expect_fpr) / expect_fpr
+
+
+def cal_pro_score_legacy(masks, amaps, max_step=200, expect_fpr=0.3):
+    """Legacy approximate Pixel-AUPRO (cflow-ad style), kept for ``--pro_legacy``.
+
+    It samples ``max_step`` evenly spaced thresholds and integrates PRO over the
+    observed FPR window (rescaled to [0, 1]) instead of integrating from 0 to
+    ``expect_fpr``.  Kept only to reproduce numbers produced by older versions of
+    this repository.
+    """
     binary_amaps = np.zeros_like(amaps, dtype=bool)
     min_th, max_th = np.min(amaps), np.max(amaps)
     if max_th <= min_th:
@@ -105,6 +223,7 @@ def _compute_metrics_for_class(payload):
         pro_num_thresholds,
         compute_pixel_pro,
         eval_metrics,
+        pro_legacy,
     ) = payload
 
     values = {}
@@ -122,10 +241,14 @@ def _compute_metrics_for_class(payload):
         pixel_f1 = np.max(2 * (precisions * recalls) / (precisions + recalls + 1e-8)) if gt_px.size else 0.0
         if compute_pixel_pro:
             masks, amaps = _stack_masks_amaps(imgs_masks, anomaly_maps)
-            pixel_aupro = (
-                float(cal_pro_score(masks, amaps, max_step=pro_num_thresholds))
-                if masks.size else 0.0
-            )
+            if masks.size == 0:
+                pixel_aupro = 0.0
+            elif pro_legacy:
+                pixel_aupro = float(
+                    cal_pro_score_legacy(masks, amaps, max_step=pro_num_thresholds)
+                )
+            else:
+                pixel_aupro = float(cal_pro_score(masks, amaps, expect_fpr=DEFAULT_PRO_FPR))
         else:
             pixel_aupro = 0.0
         values["pixel"] = [pixel_auroc, pixel_f1, pixel_ap, pixel_aupro]
@@ -176,6 +299,7 @@ def compute_metrics(
     eval_metrics: list[str] | None = None,
     voter_scores: dict[str, list[float]] | None = None,
     mix_scores: dict[str, list[float]] | None = None,
+    pro_legacy: bool = False,
 ):
     """Compute metrics for specified groups.
 
@@ -187,6 +311,9 @@ def compute_metrics(
         {cls_name: [float, ...]} per-class Global Voter anomaly scores.
     mix_scores : dict or None
         {cls_name: [float, ...]} per-class mixed anomaly scores.
+    pro_legacy : bool
+        Use the legacy approximate Pixel-AUPRO (``cal_pro_score_legacy``) instead
+        of the official MVTec-AD ``pAUPRO@0.30`` metric.
     """
     if eval_metrics is None:
         eval_metrics = ["pixel", "sample"]
@@ -213,14 +340,18 @@ def compute_metrics(
             pro_num_thresholds,
             compute_pixel_pro,
             eval_metrics,
+            pro_legacy,
         ))
 
     groups_str = ", ".join(eval_metrics)
-    pro_note = (
-        "Pixel-AUPRO on CPU."
-        if compute_pixel_pro and "pixel" in eval_metrics
-        else "Pixel-AUPRO disabled."
-    )
+    if compute_pixel_pro and "pixel" in eval_metrics:
+        pro_note = (
+            "Pixel-AUPRO (legacy approximation, 200 uniform thresholds) on CPU."
+            if pro_legacy
+            else f"Pixel-AUPRO pAUPRO@{DEFAULT_PRO_FPR:.2f} (official MVTec-AD metric) on CPU."
+        )
+    else:
+        pro_note = "Pixel-AUPRO disabled."
 
     if num_workers <= 1:
         logger.info(
