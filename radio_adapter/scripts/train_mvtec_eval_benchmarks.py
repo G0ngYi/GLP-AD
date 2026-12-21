@@ -75,7 +75,7 @@ CHECKPOINT_PATH: str | None = str(
     / "weights" / "radio" / "mvtec_stage1.pth"
 )
 
-USE_PIXEL_PRO = False
+USE_PIXEL_PRO = True
 PIXEL_EVAL_SIZE = 518
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
