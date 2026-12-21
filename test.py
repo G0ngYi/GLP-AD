@@ -66,6 +66,9 @@ def test(args):
     if args.backbone.startswith("dinov2"):
         from dinov2_adapter import DINOv2Wrapper
         model = DINOv2Wrapper(model_name_or_path=args.backbone, device=device)
+    elif args.backbone.startswith("radio"):
+        from radio_adapter import RADIOWrapper
+        model = RADIOWrapper(model_name_or_path=args.backbone, device=device)
     else:
         model, _ = GLPAD_lib.load(args.backbone, device=device)
     model.eval()
@@ -134,6 +137,12 @@ def test(args):
         gt_mask = items['img_mask']
         gt_mask[gt_mask > 0.5], gt_mask[gt_mask <= 0.5] = 1, 0
 
+        if args.pixel_eval_size:
+            s = args.pixel_eval_size
+            gt_mask = torch.nn.functional.interpolate(
+                gt_mask, size=(s, s), mode="nearest"
+            )
+
         results[cls_name]['imgs_masks'].append(gt_mask)
         results[cls_name]['gt_sp'].extend(items['anomaly'].detach().cpu())
 
@@ -151,6 +160,15 @@ def test(args):
             filtered_map = gaussian_filter(final_anomaly_map[0].numpy(), sigma=args.sigma)
             final_anomaly_map = torch.from_numpy(filtered_map).unsqueeze(0)
 
+            if args.pixel_eval_size:
+                s = args.pixel_eval_size
+                final_anomaly_map = torch.nn.functional.interpolate(
+                    final_anomaly_map.unsqueeze(1),
+                    size=(s, s),
+                    mode="bilinear",
+                    align_corners=False,
+                ).squeeze(1)
+
             results[cls_name]['anomaly_maps'].append(final_anomaly_map)
 
             # Global Voter forward
@@ -159,16 +177,18 @@ def test(args):
                 voter_prob = global_voter.anomaly_probability(voter_fused_score)  # [B]
                 voter_scores[cls_name].append(float(voter_prob.item()))
 
-            all_original_images.append(image.detach().cpu())
             all_anomaly_maps.append(final_anomaly_map)
-            all_gt_masks.append(gt_mask)
+            if args.enable_analysis:
+                all_original_images.append(image.detach().cpu())
+                all_gt_masks.append(gt_mask)
             all_cls_names.append(cls_name)
             all_anomaly_labels.append(items['anomaly'].item())
             all_img_paths.append(items['img_path'][0])
 
     # ---- compute Glocal Refiner sample scores & merge into results -------------------
     fused_scores, normalized_anomaly_maps = get_classification_from_segmentation(
-        all_anomaly_maps, all_cls_names, results
+        all_anomaly_maps, all_cls_names, results,
+        normalize_maps=args.enable_analysis,
     )
 
     # ---- compute mix scores (if voter present) -------------------------
@@ -223,6 +243,8 @@ if __name__ == '__main__':
     parser.add_argument("--test_dataset", type=str, required=True, help="test dataset name")
     parser.add_argument("--checkpoint_path", type=str, required=True, help="path to trained model checkpoint")
     parser.add_argument("--sigma", type=int, default=4, help="gaussian filter sigma")
+    parser.add_argument("--pixel_eval_size", type=int, default=None,
+                        help="Downsample anomaly maps to this size for pixel metrics (default: full resolution)")
     parser.add_argument("--device", type=str, default="cuda:1", help="device to use")
     parser.add_argument("--enable_analysis", action="store_true", help="enable data analysis and visualization")
     parser.add_argument(

@@ -101,6 +101,9 @@ def train(args):
     if args.backbone.startswith("dinov2"):
         from dinov2_adapter import DINOv2Wrapper
         model = DINOv2Wrapper(model_name_or_path=args.backbone, device=device)
+    elif args.backbone.startswith("radio"):
+        from radio_adapter import RADIOWrapper
+        model = RADIOWrapper(model_name_or_path=args.backbone, device=device)
     else:
         try:
             model, _ = GLPAD_lib.load(args.backbone, device=device)
