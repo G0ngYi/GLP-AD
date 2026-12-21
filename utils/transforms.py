@@ -12,6 +12,25 @@ def normalize(pred, max_value=None, min_value=None):
         return (pred - min_value) / (max_value - min_value)
 
 def get_transform(args):
+    if getattr(args, 'backbone', '').startswith('radio'):
+        # RADIO normalizes internally (input_conditioner): only resize + ToTensor.
+        preprocess = transforms.Compose([
+            transforms.Resize(
+                (args.image_size, args.image_size),
+                interpolation=transforms.InterpolationMode.BICUBIC,
+                antialias=None,
+            ),
+            transforms.CenterCrop((args.image_size, args.image_size)),
+            transforms.Lambda(lambda img: img.convert("RGB")),
+            transforms.ToTensor(),
+        ])
+        target_transform = transforms.Compose([
+            transforms.Resize((args.image_size, args.image_size)),
+            transforms.CenterCrop(args.image_size),
+            transforms.ToTensor()
+        ])
+        return preprocess, target_transform
+
     if getattr(args, 'backbone', '').startswith('dinov2'):
         mean, std = DINOV2_MEAN, DINOV2_STD
     else:

@@ -9,7 +9,8 @@ from .scoring import reduce_anomaly_map, DEFAULT_TOPK_RATIO
 
 
 def get_classification_from_segmentation(all_anomaly_maps, all_cls_names, results=None,
-                                        normalized_cls_scores=None, weight=0.0):
+                                        normalized_cls_scores=None, weight=0.0,
+                                        normalize_maps=True):
     """
     Complete process to get classification results from segmentation results
     Args:
@@ -28,8 +29,12 @@ def get_classification_from_segmentation(all_anomaly_maps, all_cls_names, result
     print(f"\n🔍 Computing classification scores using raw anomaly maps (no normalization)...")
     classification_scores = compute_and_fuse_scores(all_anomaly_maps, normalized_cls_scores, weight)
 
-    print(f"\n📊 Normalizing anomaly maps (for visualization)...")
-    normalized_anomaly_maps = normalize_anomaly_maps_per_image(all_anomaly_maps)
+    # Normalization is only needed for visualization. Skipping it avoids holding
+    # a second full-resolution copy of every anomaly map in memory.
+    normalized_anomaly_maps = None
+    if normalize_maps:
+        print(f"\n📊 Normalizing anomaly maps (for visualization)...")
+        normalized_anomaly_maps = normalize_anomaly_maps_per_image(all_anomaly_maps)
 
     if results is not None:
         print(f"\n🔄 Updating classification probabilities for metric calculation...")

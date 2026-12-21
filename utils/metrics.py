@@ -110,12 +110,22 @@ def _compute_metrics_for_class(payload):
     values = {}
 
     if "pixel" in eval_metrics:
-        gt_px, pr_px = [], []
-        for mask_batch, anomaly_map_batch in zip(imgs_masks, anomaly_maps):
-            gt_px.extend(_to_numpy(mask_batch).squeeze().flatten())
-            pr_px.extend(_to_numpy(anomaly_map_batch).squeeze().flatten())
-        gt_px = np.asarray(gt_px, dtype=np.float32)
-        pr_px = np.asarray(pr_px, dtype=np.float32)
+        # Flatten with numpy directly instead of Python lists: identical values,
+        # orders of magnitude less peak memory at high resolutions.
+        gt_px = (
+            np.concatenate([
+                np.asarray(_to_numpy(m).squeeze().reshape(-1), dtype=np.float32)
+                for m in imgs_masks
+            ])
+            if imgs_masks else np.empty(0, dtype=np.float32)
+        )
+        pr_px = (
+            np.concatenate([
+                np.asarray(_to_numpy(a).squeeze().reshape(-1), dtype=np.float32)
+                for a in anomaly_maps
+            ])
+            if anomaly_maps else np.empty(0, dtype=np.float32)
+        )
         pixel_auroc = roc_auc_score(gt_px, pr_px) if gt_px.size else 0.0
         pixel_ap = average_precision_score(gt_px, pr_px) if gt_px.size else 0.0
         precisions, recalls, _ = precision_recall_curve(gt_px, pr_px)
